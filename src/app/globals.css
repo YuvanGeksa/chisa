@@ -1,0 +1,5 @@
+@import "tailwindcss";
+@theme { --color-ink: #19131f; --color-paper: #f4eef3; --color-mute: #ada2b8; --color-thread: #e5546f; }
+:root { color-scheme: dark; }
+body { background: var(--color-ink); color: var(--color-paper); }
+:focus-visible { outline: 2px solid var(--color-thread); outline-offset: 3px; }

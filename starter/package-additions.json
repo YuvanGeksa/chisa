@@ -1,0 +1,11 @@
+{
+  "description": "Dependency names for the starter. Resolve compatible versions during setup, pin exact versions in package.json, and commit the lockfile.",
+  "dependencies": [
+    "@google/genai",
+    "@supabase/ssr",
+    "@supabase/supabase-js",
+    "@react-three/fiber",
+    "@react-three/drei",
+    "three"
+  ]
+}
