@@ -1,3 +1,4 @@
+import "server-only";
 import { GoogleGenAI } from "@google/genai";
 import { createClient as createAdmin } from "@supabase/supabase-js";
 import { CHISA_SYSTEM_INSTRUCTION } from "./chisa-persona";
