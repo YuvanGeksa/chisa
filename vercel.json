@@ -1,29 +1,4 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "services": {
-    "app": {
-      "root": ".",
-      "framework": "nextjs",
-      "bindings": [
-        {
-          "type": "service",
-          "service": "voice-engine",
-          "format": "url",
-          "env": "VOXCPM_SERVICE_URL"
-        }
-      ]
-    },
-    "voice-engine": {
-      "root": "voice-engine",
-      "framework": "fastapi"
-    }
-  },
-  "rewrites": [
-    {
-      "source": "/(.*)",
-      "destination": {
-        "service": "app"
-      }
-    }
-  ]
+  "framework": "nextjs"
 }

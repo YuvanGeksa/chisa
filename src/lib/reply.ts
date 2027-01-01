@@ -185,7 +185,7 @@ export async function replyAsChisa(
 }
 
 export function aiError(error: unknown) {
-  const value = error as { status?: unknown; code?: unknown } | null;
+  const value = error as { status?: unknown; statusCode?: unknown; code?: unknown } | null;
   const status = Number(value?.status ?? value?.statusCode);
   const code = String(value?.code ?? value?.status ?? "");
   if (status === 429 || /RESOURCE_EXHAUSTED|\b429\b/i.test(code)) {

@@ -7,14 +7,12 @@ import { useChatVisit } from "./chat-visit";
 export function Greeter({ conversationId }: { conversationId: string | null }) {
   const router = useRouter();
   const { ensureGreeting } = useChatVisit();
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState("Chisa sedang menyapa…");
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    setFailed(false);
-    setNote("Chisa sedang menyapa…");
     ensureGreeting()
       .then((id) => {
         if (cancelled) return;
@@ -42,7 +40,15 @@ export function Greeter({ conversationId }: { conversationId: string | null }) {
     <div className="flex items-center gap-3 px-4 py-2 text-sm text-mute">
       <p role={failed ? "alert" : "status"}>{note}</p>
       {failed && (
-        <button type="button" className="text-thread underline" onClick={() => setAttempt((value) => value + 1)}>
+        <button
+          type="button"
+          className="text-thread underline"
+          onClick={() => {
+            setFailed(false);
+            setNote("Chisa sedang menyapa…");
+            setAttempt((value) => value + 1);
+          }}
+        >
           Coba lagi
         </button>
       )}
