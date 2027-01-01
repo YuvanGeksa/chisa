@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { aiError, replyAsChisa } from "@/lib/reply";
 import { createClient } from "@/lib/supabase/server";
+import { logSupabaseError } from "@/lib/supabase/diagnostics";
 
 export const maxDuration = 30;
 const fail = (error: string, status: number) => NextResponse.json({ error }, { status });
@@ -32,7 +33,7 @@ export async function POST(request: Request) {
       .select("id")
       .eq("id", id)
       .maybeSingle();
-    if (conversationError) return fail("Percakapan gagal dimuat.", 500);
+    if (conversationError) { logSupabaseError({ operation: "get_retry_conversation", table: "conversations", error: conversationError }); return fail("Percakapan gagal dimuat.", 500); }
     if (!conversation) return fail("Percakapan tidak ditemukan.", 404);
 
     const { data: latestUser, error } = await db
@@ -43,7 +44,7 @@ export async function POST(request: Request) {
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
-    if (error) return fail("Pesan gagal dimuat.", 500);
+    if (error) { logSupabaseError({ operation: "get_latest_user_message", table: "messages", error }); return fail("Pesan gagal dimuat.", 500); }
     if (!latestUser) return fail("Tidak ada pesan yang perlu dibalas.", 409);
     userMessageId = latestUser.id;
   } else {
@@ -59,7 +60,7 @@ export async function POST(request: Request) {
       .select("id,conversation_id,content")
       .eq("event_key", eventKey)
       .maybeSingle();
-    if (existingError) return fail("Pesan gagal diperiksa.", 500);
+    if (existingError) { logSupabaseError({ operation: "find_idempotent_message", table: "messages", error: existingError }); return fail("Pesan gagal diperiksa.", 500); }
 
     if (existingMessage) {
       if (existingMessage.content !== content) return fail("ID permintaan sudah digunakan untuk pesan lain.", 409);
@@ -74,11 +75,11 @@ export async function POST(request: Request) {
           .select("id,title")
           .eq("id", id)
           .maybeSingle();
-        if (error) return fail("Percakapan gagal dimuat.", 500);
+        if (error) { logSupabaseError({ operation: "get_conversation", table: "conversations", error }); return fail("Percakapan gagal dimuat.", 500); }
         if (!conversation) return fail("Percakapan tidak ditemukan.", 404);
         if (conversation.title === "Sapaan Chisa") {
           const { error: titleError } = await db.from("conversations").update({ title: content.slice(0, 80) }).eq("id", id);
-          if (titleError) return fail("Judul percakapan gagal diperbarui.", 500);
+          if (titleError) { logSupabaseError({ operation: "update_conversation_title", table: "conversations", error: titleError }); return fail("Judul percakapan gagal diperbarui.", 500); }
         }
       } else {
         const { data: conversation, error } = await db
@@ -86,6 +87,7 @@ export async function POST(request: Request) {
           .insert({ user_id: userId, title: content.slice(0, 80) })
           .select("id")
           .single();
+        if (error) logSupabaseError({ operation: "create_conversation", table: "conversations", error });
         if (error || !conversation) return fail("Pesan gagal disimpan.", 500);
         id = conversation.id;
         isNewConversation = true;
@@ -98,26 +100,38 @@ export async function POST(request: Request) {
         .single();
 
       if (insertError?.code === "23505") {
-        const { data: duplicate } = await db
+        const { data: duplicate, error: duplicateError } = await db
           .from("messages")
           .select("id,conversation_id,content")
           .eq("event_key", eventKey)
           .maybeSingle();
+        if (duplicateError) logSupabaseError({ operation: "find_duplicate_message", table: "messages", error: duplicateError });
         if (!duplicate) {
-          if (isNewConversation) await db.from("conversations").delete().eq("id", id);
+          if (isNewConversation) {
+            const { error: cleanupError } = await db.from("conversations").delete().eq("id", id);
+            if (cleanupError) logSupabaseError({ operation: "cleanup_empty_conversation", table: "conversations", error: cleanupError });
+          }
           return fail("Pesan gagal disimpan. Coba lagi.", 500);
         }
         if (duplicate.content !== content || (typeof rawId === "string" && duplicate.conversation_id !== rawId)) {
-          if (isNewConversation) await db.from("conversations").delete().eq("id", id);
+          if (isNewConversation) {
+            const { error: cleanupError } = await db.from("conversations").delete().eq("id", id);
+            if (cleanupError) logSupabaseError({ operation: "cleanup_empty_conversation", table: "conversations", error: cleanupError });
+          }
           return fail("ID permintaan sudah digunakan untuk pesan lain.", 409);
         }
         if (isNewConversation && duplicate.conversation_id !== id) {
-          await db.from("conversations").delete().eq("id", id);
+          const { error: cleanupError } = await db.from("conversations").delete().eq("id", id);
+          if (cleanupError) logSupabaseError({ operation: "cleanup_duplicate_conversation", table: "conversations", error: cleanupError });
           id = duplicate.conversation_id;
         }
         userMessageId = duplicate.id;
       } else if (insertError || !inserted) {
-        if (isNewConversation) await db.from("conversations").delete().eq("id", id);
+        if (insertError) logSupabaseError({ operation: "insert_user_message", table: "messages", error: insertError });
+        if (isNewConversation) {
+          const { error: cleanupError } = await db.from("conversations").delete().eq("id", id);
+          if (cleanupError) logSupabaseError({ operation: "cleanup_empty_conversation", table: "conversations", error: cleanupError });
+        }
         return fail("Pesan gagal disimpan.", 500);
       } else {
         userMessageId = inserted.id;

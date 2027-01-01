@@ -1,22 +1,34 @@
+import "server-only";
+
 const PRODUCTION_SITE_URL = "https://chisa-bot.vercel.app";
+const PREVIEW_HOST_PATTERN = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.vercel\.app$/i;
 
-/** Canonical application origin. Never derive OAuth destinations from an untrusted Host header. */
-export function siteUrl() {
-  const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim();
-  if (configured) {
-    try {
-      const url = new URL(configured);
-      if (url.protocol === "https:" || url.hostname === "localhost" || url.hostname === "127.0.0.1") {
-        return url.origin;
-      }
-    } catch {
-      // Fall through to the environment-specific safe default.
+/**
+ * Returns a trusted application origin for server-created OAuth redirects.
+ * Production is pinned to the canonical hostname; preview uses only Vercel's
+ * deployment-provided hostname; local development stays on localhost.
+ */
+export function siteUrl(): string {
+  if (process.env.VERCEL_ENV === "production") return PRODUCTION_SITE_URL;
+
+  if (process.env.VERCEL_ENV === "preview") {
+    const host = process.env.VERCEL_URL?.trim().toLowerCase();
+    if (!host || !PREVIEW_HOST_PATTERN.test(host)) {
+      throw new Error("PREVIEW_SITE_URL_UNAVAILABLE");
     }
+    return `https://${host}`;
   }
 
-  if (process.env.VERCEL_ENV === "preview" && process.env.VERCEL_URL) {
-    return `https://${process.env.VERCEL_URL}`;
-  }
+  if (process.env.NODE_ENV === "development") return "http://localhost:3000";
   if (process.env.NODE_ENV === "production") return PRODUCTION_SITE_URL;
   return "http://localhost:3000";
+}
+
+export function authCallbackUrl(): string {
+  return new URL("/auth/callback", siteUrl()).toString();
+}
+
+export function isProductionDeployment(): boolean {
+  if (process.env.VERCEL_ENV) return process.env.VERCEL_ENV === "production";
+  return process.env.NODE_ENV === "production";
 }

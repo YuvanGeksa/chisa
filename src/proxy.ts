@@ -1,11 +1,43 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { isProductionDeployment, siteUrl } from "@/lib/site-url";
 import { supabaseEnv } from "@/lib/supabase/env";
 
+const ALTERNATE_PRODUCTION_HOSTS = new Set([
+  "chisa-bot-yopanajah.vercel.app",
+  "chisa-bot-git-main-yopanajah.vercel.app",
+]);
+
 export async function proxy(request: NextRequest) {
-  // OAuth callback must receive the PKCE verifier cookie untouched. The route handler
-  // performs the one-time code exchange and writes the resulting session cookies.
-  if (request.nextUrl.pathname === "/auth/callback") {
+  const path = request.nextUrl.pathname;
+  const production = isProductionDeployment();
+
+  // A previous OAuth configuration delivered the one-time code to the root path.
+  // Move it to the callback without ever rendering the code in the application.
+  if (production && path === "/" && request.nextUrl.searchParams.has("code")) {
+    const callback = new URL("/auth/callback", siteUrl());
+    callback.search = request.nextUrl.search;
+    return NextResponse.redirect(callback);
+  }
+
+  // The alternate Vercel alias is attached to the same production project. Move
+  // requests to the canonical host before auth exchange so PKCE cookies are
+  // created on chisa-bot.vercel.app, not on the alias host.
+  if (production && ALTERNATE_PRODUCTION_HOSTS.has(request.nextUrl.hostname.toLowerCase())) {
+    const canonical = new URL(siteUrl());
+    canonical.pathname = path;
+    canonical.search = request.nextUrl.search;
+    return NextResponse.redirect(canonical);
+  }
+
+  // The callback route owns the PKCE exchange and cookie write.
+  if (path === "/auth/callback") {
+    return NextResponse.next({ request });
+  }
+
+  // Current Vercel Preview has no Supabase credentials (Production-scoped only).
+  // Let the public login screen render without borrowing the production database.
+  if (process.env.VERCEL_ENV === "preview" && path === "/login" && !process.env.NEXT_PUBLIC_SUPABASE_URL) {
     return NextResponse.next({ request });
   }
 
@@ -24,7 +56,6 @@ export async function proxy(request: NextRequest) {
   });
 
   const { data } = await supabase.auth.getClaims();
-  const path = request.nextUrl.pathname;
   const target = !data?.claims && path === "/" ? "/login" : data?.claims && path === "/login" ? "/" : null;
   if (!target) return response;
 

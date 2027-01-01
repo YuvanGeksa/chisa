@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect } from "react";
+import { logAppErrorDigest } from "./error-actions";
 
 export default function ErrorPage({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   useEffect(() => {
-    // The digest is safe to correlate with server logs; never show raw errors to visitors.
-    console.error("[app.error-boundary]", { digest: error.digest ?? "unavailable" });
-  }, [error]);
+    void logAppErrorDigest(error.digest).catch(() => undefined);
+  }, [error.digest]);
 
   return (
     <main className="grid min-h-dvh place-content-center gap-4 p-6 text-center">

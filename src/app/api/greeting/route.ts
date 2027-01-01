@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { aiError, replyAsChisa } from "@/lib/reply";
 import { createClient } from "@/lib/supabase/server";
+import { logSupabaseError } from "@/lib/supabase/diagnostics";
 
 export const maxDuration = 30;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -31,7 +32,7 @@ export async function POST(request: Request) {
     .select("conversation_id,content")
     .eq("event_key", eventKey)
     .maybeSingle();
-  if (lookupError) return NextResponse.json({ error: "Sapaan gagal diperiksa." }, { status: 500 });
+  if (lookupError) { logSupabaseError({ operation: "find_visit_greeting", table: "messages", error: lookupError }); return NextResponse.json({ error: "Sapaan gagal diperiksa." }, { status: 500 }); }
   if (done && done.content !== "__CHISA_PENDING_REPLY__") {
     return NextResponse.json({ id: done.conversation_id });
   }
@@ -44,7 +45,7 @@ export async function POST(request: Request) {
       .select("id")
       .eq("id", body.conversationId)
       .maybeSingle();
-    if (error) return NextResponse.json({ error: "Percakapan gagal dimuat." }, { status: 500 });
+    if (error) { logSupabaseError({ operation: "get_greeting_conversation", table: "conversations", error }); return NextResponse.json({ error: "Percakapan gagal dimuat." }, { status: 500 }); }
     if (!current) return NextResponse.json({ error: "Percakapan tidak ditemukan." }, { status: 404 });
     id = current.id;
   } else if (done) {
@@ -56,7 +57,7 @@ export async function POST(request: Request) {
       .order("updated_at", { ascending: false })
       .limit(1)
       .maybeSingle();
-    if (error) return NextResponse.json({ error: "Percakapan gagal dimuat." }, { status: 500 });
+    if (error) { logSupabaseError({ operation: "get_greeting_conversation", table: "conversations", error }); return NextResponse.json({ error: "Percakapan gagal dimuat." }, { status: 500 }); }
     id = current?.id;
   }
 
@@ -66,6 +67,7 @@ export async function POST(request: Request) {
       .insert({ user_id: userId, title: "Sapaan Chisa" })
       .select("id")
       .single();
+    if (error) logSupabaseError({ operation: "create_greeting_conversation", table: "conversations", error });
     if (error || !created) return NextResponse.json({ error: "Gagal membuat percakapan." }, { status: 500 });
     id = created.id;
     createdConversation = true;
@@ -77,11 +79,15 @@ export async function POST(request: Request) {
   try {
     const result = await replyAsChisa(db, userId, conversationId, eventKey, true);
     if (result.duplicate && result.conversationId !== conversationId && createdConversation) {
-      await db.from("conversations").delete().eq("id", conversationId);
+      const { error: cleanupError } = await db.from("conversations").delete().eq("id", conversationId);
+      if (cleanupError) logSupabaseError({ operation: "cleanup_duplicate_greeting_conversation", table: "conversations", error: cleanupError });
     }
     return NextResponse.json({ id: result.conversationId, pending: result.pending ?? false });
   } catch (error) {
-    if (createdConversation) await db.from("conversations").delete().eq("id", conversationId);
+    if (createdConversation) {
+      const { error: cleanupError } = await db.from("conversations").delete().eq("id", conversationId);
+      if (cleanupError) logSupabaseError({ operation: "cleanup_failed_greeting_conversation", table: "conversations", error: cleanupError });
+    }
     const result = aiError(error);
     return NextResponse.json({ error: result.error }, { status: result.status });
   }

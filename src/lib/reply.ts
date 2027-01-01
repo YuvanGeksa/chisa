@@ -3,6 +3,7 @@ import { GoogleGenAI } from "@google/genai";
 import { createClient as createAdmin } from "@supabase/supabase-js";
 import { CHISA_SYSTEM_INSTRUCTION } from "./chisa-persona";
 import { supabaseEnv } from "./supabase/env";
+import { logSupabaseError } from "./supabase/diagnostics";
 import type { createClient } from "./supabase/server";
 
 type Db = Awaited<ReturnType<typeof createClient>>;
@@ -68,7 +69,10 @@ export async function replyAsChisa(
       .select("conversation_id,content,created_at")
       .eq("event_key", eventKey)
       .maybeSingle();
-    if (error) throw error;
+    if (error) {
+      logSupabaseError({ operation: "find_existing_assistant_event", table: "messages", error });
+      throw error;
+    }
     if (existing?.content === PENDING_CONTENT) {
       const age = Date.now() - new Date(existing.created_at).getTime();
       if (Number.isFinite(age) && age > 35_000) {
@@ -78,7 +82,10 @@ export async function replyAsChisa(
           .delete()
           .eq("event_key", eventKey)
           .eq("content", PENDING_CONTENT);
-        if (cleanupError) throw cleanupError;
+        if (cleanupError) {
+          logSupabaseError({ operation: "cleanup_stale_assistant_event", table: "messages", error: cleanupError });
+          throw cleanupError;
+        }
         reservation = await admin
           .from("messages")
           .insert({ conversation_id: existing.conversation_id, role: "assistant", content: PENDING_CONTENT, event_key: eventKey })
@@ -98,7 +105,10 @@ export async function replyAsChisa(
       .select("conversation_id,content")
       .eq("event_key", eventKey)
       .maybeSingle();
-    if (error) throw error;
+    if (error) {
+      logSupabaseError({ operation: "find_concurrent_assistant_event", table: "messages", error });
+      throw error;
+    }
     if (concurrent) {
       return {
         conversationId: concurrent.conversation_id,
@@ -108,7 +118,12 @@ export async function replyAsChisa(
     }
   }
 
-  if (reservation.error || !reservation.data) throw reservation.error ?? new Error("AI_RESERVATION_FAILED");
+  if (reservation.error || !reservation.data) {
+    if (reservation.error && reservation.error.code !== "23505") {
+      logSupabaseError({ operation: "reserve_assistant_message", table: "messages", error: reservation.error });
+    }
+    throw reservation.error ?? new Error("AI_RESERVATION_FAILED");
+  }
   const reservationId = reservation.data.id;
 
   try {
@@ -117,7 +132,10 @@ export async function replyAsChisa(
       .select("preferred_name")
       .eq("id", userId)
       .maybeSingle();
-    if (profileError) throw profileError;
+    if (profileError) {
+      logSupabaseError({ operation: "get_profile_for_reply", table: "profiles", error: profileError });
+      throw profileError;
+    }
 
     const { data: rows, error: messagesError } = await db
       .from("messages")
@@ -126,7 +144,10 @@ export async function replyAsChisa(
       .neq("content", PENDING_CONTENT)
       .order("created_at", { ascending: false })
       .limit(14);
-    if (messagesError) throw messagesError;
+    if (messagesError) {
+      logSupabaseError({ operation: "get_reply_history", table: "messages", error: messagesError });
+      throw messagesError;
+    }
 
     const transcript = [...(rows ?? [])]
       .reverse()
@@ -165,6 +186,9 @@ export async function replyAsChisa(
         .select("id")
         .maybeSingle();
 
+      if (updateError) {
+        logSupabaseError({ operation: "save_preferred_name", table: "profiles", error: updateError });
+      }
       if (updateError || !updatedProfile) {
         text = `Senang kenalan, ${preferredName}. Ada kendala saat menyimpan nama panggilanmu, jadi nama itu belum tersimpan untuk kunjungan berikutnya.`;
       }
@@ -177,10 +201,12 @@ export async function replyAsChisa(
       .eq("content", PENDING_CONTENT)
       .select("id")
       .maybeSingle();
+    if (saveError) logSupabaseError({ operation: "save_assistant_reply", table: "messages", error: saveError });
     if (saveError || !savedMessage) throw saveError ?? new Error("AI_MESSAGE_SAVE_FAILED");
     return { conversationId, duplicate: false };
   } catch (error) {
-    await admin.from("messages").delete().eq("id", reservationId).eq("content", PENDING_CONTENT);
+    const { error: cleanupError } = await admin.from("messages").delete().eq("id", reservationId).eq("content", PENDING_CONTENT);
+    if (cleanupError) logSupabaseError({ operation: "cleanup_failed_assistant_reservation", table: "messages", error: cleanupError });
     throw error;
   }
 }
