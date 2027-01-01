@@ -1,5 +1,4 @@
 import { createClient } from "@/lib/supabase/server";
-import { logSupabaseError } from "@/lib/supabase/diagnostics";
 
 export const maxDuration = 60;
 
@@ -12,11 +11,7 @@ export async function POST(request: Request) {
   if (!base || !secret) return new Response(null, { status: 503 });
 
   const body = (await request.json().catch(() => null)) as { messageId?: unknown } | null;
-  const { data, error } = await db.from("messages").select("content").eq("id", String(body?.messageId)).eq("role", "assistant").maybeSingle();
-  if (error) {
-    logSupabaseError({ operation: "get_voice_message", table: "messages", error });
-    return new Response(null, { status: 500 });
-  }
+  const { data } = await db.from("messages").select("content").eq("id", String(body?.messageId)).eq("role", "assistant").maybeSingle();
   if (!data) return new Response(null, { status: 404 });
 
   const upstream = await fetch(`${base.replace(/\/$/, "")}/v1/speech`, {

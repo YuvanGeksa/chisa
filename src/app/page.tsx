@@ -9,10 +9,10 @@ import { SpeakButton } from "@/components/speak-button";
 import { Composer, RetryButton } from "@/components/composer";
 import { createClient } from "@/lib/supabase/server";
 import { logSupabaseError } from "@/lib/supabase/diagnostics";
+import { NameSetup } from "@/components/name-setup";
 import { deleteConversation, renameConversation } from "./actions";
 
 const errors: Record<string, string> = {
-  logout: "Gagal keluar. Coba lagi.",
   rename: "Nama percakapan gagal diubah.",
   delete: "Percakapan gagal dihapus.",
   notfound: "Percakapan tidak ditemukan.",
@@ -23,7 +23,21 @@ const errors: Record<string, string> = {
 export default async function Home({ searchParams }: { searchParams: Promise<{ c?: string; error?: string; new?: string }> }) {
   const supabase = await createClient();
   const { data: auth } = await supabase.auth.getClaims();
-  if (!auth?.claims) redirect("/login");
+  const userId = auth?.claims?.sub;
+  if (!userId) return <NameSetup />;
+
+  const { data: profile, error: profileError } = await supabase
+    .from("profiles")
+    .select("preferred_name")
+    .eq("id", userId)
+    .maybeSingle();
+  if (profileError) {
+    logSupabaseError({ operation: "load_profile", table: "profiles", error: profileError });
+    return <StorageUnavailable />;
+  }
+  if (!profile) return <StorageUnavailable />;
+  if (!profile.preferred_name?.trim()) return <NameSetup />;
+
   const { c, error, new: newChat } = await searchParams;
   const voice = Boolean(process.env.VOXCPM_SERVICE_URL && process.env.VOXCPM_INTERNAL_SECRET);
 
@@ -56,9 +70,6 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ c
             </Link>
           ))}
         </nav>
-        <form action="/auth/signout" method="post">
-          <button className="w-full rounded-xl border border-mute/40 px-4 py-2">Keluar</button>
-        </form>
       </Drawer>
 
       <main className="flex min-w-0 flex-1 flex-col">
@@ -82,7 +93,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ c
           )}
         </header>
         {error && errors[error] && <p role="alert" className="px-4 py-2 text-thread">{errors[error]}</p>}
-        <ChatVisitProvider key={`${auth.claims.sub}:${active?.id ?? (newChat === "1" ? "new-chat" : "new")}`} userId={auth.claims.sub} conversationId={active?.id ?? null} forceNew={newChat === "1"}>
+        <ChatVisitProvider key={`${userId}:${active?.id ?? (newChat === "1" ? "new-chat" : "new")}`} userId={userId} conversationId={active?.id ?? null} forceNew={newChat === "1"}>
         <Greeter conversationId={active?.id ?? null} />
         <div className="flex min-h-0 flex-1 flex-col lg:flex-row-reverse">
         <ChisaPanel />
@@ -126,5 +137,17 @@ async function Messages({ id, voice }: { id: string; voice: boolean }) {
       {messages.at(-1)?.role === "user" && <RetryButton conversationId={id} />}
       <ScrollToEnd marker={messages.at(-1)?.id ?? ""} />
     </div>
+  );
+}
+
+
+function StorageUnavailable() {
+  return (
+    <main className="mx-auto flex min-h-dvh max-w-lg flex-col justify-center gap-4 px-6 text-center">
+      <h1 className="font-serif text-3xl">Chisa belum siap</h1>
+      <p className="text-mute">Penyimpanan Supabase belum tersedia. Database perlu memiliki tabel profiles, conversations, dan messages beserta policy RLS sebelum sesi chat bisa digunakan.</p>
+      <p className="text-sm text-mute">Periksa bahwa empat migration di folder supabase/migrations sudah diterapkan ke project Supabase yang dipakai aplikasi.</p>
+      <a href="/" className="rounded-full border border-mute/40 px-5 py-2">Coba lagi</a>
+    </main>
   );
 }

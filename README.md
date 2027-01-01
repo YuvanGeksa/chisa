@@ -1,13 +1,13 @@
 # Chisa P3
 
-Chisa adalah website chatbot sederhana dengan Google authentication, Gemini, conversation history, greeting per kunjungan, preferred name, dan model 3D Chisa.
+Chisa adalah website chatbot sederhana dengan Supabase anonymous sessions, preferred-name onboarding, Gemini, conversation history, greeting per kunjungan, preferred name, dan model 3D Chisa.
 
 Repository ini berisi source aplikasi Next.js; folder `starter/` hanya berisi referensi lama dan bukan source runtime utama.
 
 ## Stack
 
 - Next.js App Router + TypeScript
-- Supabase Auth (Google OAuth) + PostgreSQL
+- Supabase Auth (Anonymous Sign-Ins) + PostgreSQL
 - Gemini melalui `@google/genai`
 - React Three Fiber, Three.js, dan Drei untuk viewer GLB
 - Deployment web/API: Vercel
@@ -35,12 +35,12 @@ Isi `.env.local`:
 ## Supabase setup
 
 1. Buat project Supabase.
-2. Jalankan migration dalam `supabase/migrations/` sesuai urutan nama file.
-3. Aktifkan provider Google di Supabase Auth.
-4. Konfigurasikan Google OAuth Client ID/Secret pada Supabase.
-5. Tambahkan callback URL Supabase yang ditampilkan pada dashboard ke Authorized redirect URIs Google.
-6. Atur Site URL dan Redirect URLs untuk localhost serta domain deployment.
-7. Ambil URL, publishable key, dan service role key dari dashboard Supabase. Simpan service role hanya sebagai environment variable server.
+2. Jalankan empat migration dalam `supabase/migrations/` sesuai urutan nama file.
+3. Buka Authentication → Sign In / Providers, lalu aktifkan **Anonymous Sign-Ins**. Aplikasi tidak meminta Google, email, atau password.
+4. Ambil URL, publishable key, dan service role key dari project yang sama. Simpan service role hanya sebagai environment variable server.
+5. Pengunjung diminta mengisi nama panggilan. Aplikasi membuat satu anonymous Auth session untuk browser tersebut dan menyimpan nama di `profiles.preferred_name`.
+
+Anonymous Auth menyimpan user tamu di `auth.users`. Session cookie yang tersimpan dipakai kembali saat refresh, jadi aplikasi tidak membuat anonymous user baru pada setiap kunjungan. Jika pengguna menghapus cookie/browser data atau berganti perangkat, Supabase tidak bisa memulihkan anonymous identity lama. Aktifkan CAPTCHA/rate limit untuk mengurangi penyalahgunaan anonymous sign-in; jangan menghapus user lama secara otomatis tanpa kebijakan retensi yang juga mempertimbangkan riwayat chat.
 
 Migration aktif membuat tabel `profiles`, `conversations`, dan `messages`, termasuk policy RLS. Jangan gunakan `starter/supabase/schema.sql` sebagai pengganti migration aktif.
 
@@ -64,7 +64,7 @@ npm run typecheck
 npm run build
 ```
 
-Tidak ada test suite otomatis khusus chatbot pada repository saat ini. Uji OAuth, CRUD database, greeting, dan Gemini secara live membutuhkan konfigurasi Supabase/Google yang valid.
+Tidak ada test suite otomatis khusus chatbot pada repository saat ini. Uji anonymous session, name onboarding, CRUD database, greeting, dan Gemini secara live membutuhkan konfigurasi Supabase dan Gemini yang valid.
 
 ## Di luar scope
 

@@ -4,7 +4,7 @@
 
 Bertindak sebagai Senior Full-Stack Developer untuk menyelesaikan repository Chisa yang sudah ada. Ini tugas perbaikan dan completion, bukan pembangunan ulang atau pengembangan fitur.
 
-Chisa adalah chatbot website sederhana dengan Google OAuth, Gemini, personality Chisa, percakapan tersimpan, greeting per kunjungan, preferred name, dan model 3D GLB yang sudah disediakan.
+Chisa adalah chatbot website sederhana dengan Supabase guest session (Anonymous Auth), Gemini, personality Chisa, percakapan tersimpan, greeting per kunjungan, preferred name, dan model 3D GLB yang sudah disediakan.
 
 ## Aturan wajib
 
@@ -13,14 +13,14 @@ Chisa adalah chatbot website sederhana dengan Google OAuth, Gemini, personality 
 3. Pertahankan UI, arsitektur, SDK Gemini, model yang dipakai, persona, dan perilaku yang sudah benar.
 4. Perbaiki implementasi yang belum selesai dan bug yang terbukti; jangan rewrite aplikasi.
 5. Jangan menambah fitur, provider AI, streaming, service, tabel, atau dependency tanpa kebutuhan langsung.
-6. API key hanya di server. Pertahankan Google OAuth, session Supabase, dan RLS ownership.
+6. API key hanya di server. Pertahankan Supabase Anonymous Auth session, name onboarding, dan RLS ownership; jangan menambahkan login/OAuth kembali.
 7. Jangan menerima `user_id` dari request sebagai bukti identitas.
 8. Jangan mengklaim perubahan berfungsi sebelum menjalankan pemeriksaan yang tersedia.
 9. Jangan menghapus atau mengembangkan kode lama yang tidak berkaitan dengan chatbot completion.
 
 ## Scope chatbot
 
-- Google authentication melalui Supabase Auth.
+- Guest session melalui Supabase Auth Anonymous Sign-Ins. Pengunjung hanya memasukkan nama panggilan; tidak ada Google/email/password login.
 - Gemini dengan model yang telah dikonfigurasi (`GEMINI_MODEL`, default `gemini-3.5-flash-lite`) melalui `@google/genai`.
 - Personality dan system instruction Chisa yang sudah ada.
 - Conversation CRUD dan message history.

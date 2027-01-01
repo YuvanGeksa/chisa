@@ -55,6 +55,19 @@ export async function replyAsChisa(
   }
   const admin = createAdmin(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
 
+  // The name gate is enforced on the server too; bypassing the UI cannot trigger Gemini.
+  const { data: profile, error: profileError } = await db
+    .from("profiles")
+    .select("preferred_name")
+    .eq("id", userId)
+    .maybeSingle();
+  if (profileError) {
+    logSupabaseError({ operation: "load_profile_for_reply", table: "profiles", error: profileError });
+    throw new Error("PROFILE_LOAD_FAILED");
+  }
+  const preferredName = profile?.preferred_name?.trim();
+  if (!preferredName) throw new Error("PROFILE_NAME_REQUIRED");
+
   // Reserve the assistant turn before calling Gemini. The unique event_key prevents
   // concurrent requests/retries from creating duplicate greeting or chat replies.
   let reservation = await admin
@@ -69,10 +82,7 @@ export async function replyAsChisa(
       .select("conversation_id,content,created_at")
       .eq("event_key", eventKey)
       .maybeSingle();
-    if (error) {
-      logSupabaseError({ operation: "find_existing_assistant_event", table: "messages", error });
-      throw error;
-    }
+    if (error) throw error;
     if (existing?.content === PENDING_CONTENT) {
       const age = Date.now() - new Date(existing.created_at).getTime();
       if (Number.isFinite(age) && age > 35_000) {
@@ -82,10 +92,7 @@ export async function replyAsChisa(
           .delete()
           .eq("event_key", eventKey)
           .eq("content", PENDING_CONTENT);
-        if (cleanupError) {
-          logSupabaseError({ operation: "cleanup_stale_assistant_event", table: "messages", error: cleanupError });
-          throw cleanupError;
-        }
+        if (cleanupError) throw cleanupError;
         reservation = await admin
           .from("messages")
           .insert({ conversation_id: existing.conversation_id, role: "assistant", content: PENDING_CONTENT, event_key: eventKey })
@@ -105,10 +112,7 @@ export async function replyAsChisa(
       .select("conversation_id,content")
       .eq("event_key", eventKey)
       .maybeSingle();
-    if (error) {
-      logSupabaseError({ operation: "find_concurrent_assistant_event", table: "messages", error });
-      throw error;
-    }
+    if (error) throw error;
     if (concurrent) {
       return {
         conversationId: concurrent.conversation_id,
@@ -118,25 +122,10 @@ export async function replyAsChisa(
     }
   }
 
-  if (reservation.error || !reservation.data) {
-    if (reservation.error && reservation.error.code !== "23505") {
-      logSupabaseError({ operation: "reserve_assistant_message", table: "messages", error: reservation.error });
-    }
-    throw reservation.error ?? new Error("AI_RESERVATION_FAILED");
-  }
+  if (reservation.error || !reservation.data) throw reservation.error ?? new Error("AI_RESERVATION_FAILED");
   const reservationId = reservation.data.id;
 
   try {
-    const { data: profile, error: profileError } = await db
-      .from("profiles")
-      .select("preferred_name")
-      .eq("id", userId)
-      .maybeSingle();
-    if (profileError) {
-      logSupabaseError({ operation: "get_profile_for_reply", table: "profiles", error: profileError });
-      throw profileError;
-    }
-
     const { data: rows, error: messagesError } = await db
       .from("messages")
       .select("role,content")
@@ -144,10 +133,7 @@ export async function replyAsChisa(
       .neq("content", PENDING_CONTENT)
       .order("created_at", { ascending: false })
       .limit(14);
-    if (messagesError) {
-      logSupabaseError({ operation: "get_reply_history", table: "messages", error: messagesError });
-      throw messagesError;
-    }
+    if (messagesError) throw messagesError;
 
     const transcript = [...(rows ?? [])]
       .reverse()
@@ -160,7 +146,7 @@ export async function replyAsChisa(
         model: process.env.GEMINI_MODEL || "gemini-3.5-flash-lite",
         system_instruction: CHISA_SYSTEM_INSTRUCTION + "\n\n" + NAME_RULE,
         input: [
-          `Nama panggilan terkonfirmasi: ${profile?.preferred_name ?? "belum diketahui"}`,
+          `Nama panggilan pengguna yang sudah dikonfirmasi: ${preferredName}. Gunakan nama ini secara natural, jangan berlebihan.`,
           `Riwayat terbaru:\n${transcript || "(belum ada)"}`,
           greeting
             ? "EVENT: VISIT_GREETING. Pengguna baru membuka website. Buat satu sapaan singkat yang bervariasi."
@@ -186,9 +172,6 @@ export async function replyAsChisa(
         .select("id")
         .maybeSingle();
 
-      if (updateError) {
-        logSupabaseError({ operation: "save_preferred_name", table: "profiles", error: updateError });
-      }
       if (updateError || !updatedProfile) {
         text = `Senang kenalan, ${preferredName}. Ada kendala saat menyimpan nama panggilanmu, jadi nama itu belum tersimpan untuk kunjungan berikutnya.`;
       }
@@ -201,12 +184,10 @@ export async function replyAsChisa(
       .eq("content", PENDING_CONTENT)
       .select("id")
       .maybeSingle();
-    if (saveError) logSupabaseError({ operation: "save_assistant_reply", table: "messages", error: saveError });
     if (saveError || !savedMessage) throw saveError ?? new Error("AI_MESSAGE_SAVE_FAILED");
     return { conversationId, duplicate: false };
   } catch (error) {
-    const { error: cleanupError } = await admin.from("messages").delete().eq("id", reservationId).eq("content", PENDING_CONTENT);
-    if (cleanupError) logSupabaseError({ operation: "cleanup_failed_assistant_reservation", table: "messages", error: cleanupError });
+    await admin.from("messages").delete().eq("id", reservationId).eq("content", PENDING_CONTENT);
     throw error;
   }
 }
@@ -217,6 +198,12 @@ export function aiError(error: unknown) {
   const code = String(value?.code ?? value?.status ?? "");
   if (status === 429 || /RESOURCE_EXHAUSTED|\b429\b/i.test(code)) {
     return { status: 429, error: "Kuota Gemini sedang habis. Coba lagi nanti." };
+  }
+  if (error instanceof Error && error.message === "PROFILE_NAME_REQUIRED") {
+    return { status: 428, error: "Isi nama panggilanmu dulu sebelum mulai ngobrol dengan Chisa." };
+  }
+  if (error instanceof Error && error.message === "PROFILE_LOAD_FAILED") {
+    return { status: 503, error: "Profil sesi belum bisa dimuat. Coba lagi nanti." };
   }
   if (error instanceof Error && error.message === "AI_TIMEOUT") {
     return { status: 504, error: "Chisa terlalu lama membalas. Coba lagi." };

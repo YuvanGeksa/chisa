@@ -14,7 +14,7 @@
 
 AI Companion adalah website chatbot personal dengan pengalaman percakapan seperti ChatGPT, tetapi lebih sederhana dan berpusat pada satu karakter pendamping: **Chisa dari Wuthering Waves**.
 
-Pengguna masuk menggunakan akun Google melalui Supabase Auth. Setelah masuk, Chisa menyapa pengguna terlebih dahulu, bukan menunggu pengguna mengirim pesan. Chisa dapat menanyakan nama panggilan, mengingat nama yang dipilih, menanyakan kabar, dan melanjutkan percakapan sebelumnya dengan gaya bicara yang hangat serta natural.
+Pengguna tidak perlu login. Pada penggunaan pertama, pengguna cukup memasukkan nama panggilan. Aplikasi membuat Supabase Anonymous Auth session di belakang layar, menyimpan nama ke profile, lalu Chisa menyapa dan dapat melanjutkan percakapan sebelumnya. Session dan riwayat chat dipertahankan melalui cookie SSR Supabase.
 
 AI menggunakan Gemini API dari Google AI Studio. Model utama yang ditetapkan untuk implementasi awal adalah **`gemini-3.5-flash-lite`**. Agar jawabannya tidak terasa seperti customer service atau chatbot kaku, perilaku Chisa dikendalikan lewat system instruction, contoh dialog, konteks percakapan, dan aturan gaya bicara. Model tidak diganti otomatis ke provider lain.
 
@@ -26,7 +26,7 @@ Karakter Chisa ditampilkan sebagai model 3D di samping area chat. Model yang dip
 2. Memberikan pengalaman chat dengan session dan riwayat percakapan.
 3. Membuat Chisa terasa memiliki personality yang konsisten dan perhatian.
 4. Membuat Chisa menyapa pengguna pada setiap kunjungan baru ke website.
-5. Menggunakan login Google yang dikelola Supabase.
+5. Menggunakan Supabase Anonymous Auth tanpa halaman login, email, password, atau OAuth.
 6. Menampilkan model 3D Chisa tanpa membangun pipeline animasi yang rumit.
 7. Menjalankan AI melalui Gemini API dari backend Next.js agar API key aman.
 8. Menjaga deployment tetap sederhana: Vercel + Supabase + Gemini API, tanpa server GPU terpisah.
@@ -39,7 +39,7 @@ Project hanya memiliki empat phase: **P0, P1, P2, P3**.
 
 - Next.js App Router + TypeScript.
 - Tailwind CSS.
-- Supabase Auth dengan Google OAuth.
+- Supabase Auth Anonymous Sign-Ins (guest session).
 - Supabase PostgreSQL untuk profile, conversation, dan messages.
 - Layout chat-centric seperti chatbot modern.
 - Sidebar untuk session percakapan.
@@ -66,23 +66,24 @@ Jangan memperluas project. Jika ada ide di luar scope, catat sebagai future idea
 
 ## 4. Pengguna dan Pengalaman Utama
 
-### 4.1 Login
+### 4.1 Guest session dan nama pengguna
 
-- Halaman awal menampilkan tombol **Continue with Google**.
-- Autentikasi dilakukan melalui Supabase Auth Google OAuth.
-- Setelah berhasil login, pengguna diarahkan ke halaman chat.
-- Session login dikelola melalui cookie/SSR Supabase.
-- Profil menyimpan `preferred_name` yang dipilih sendiri oleh pengguna.
+- Tidak ada halaman login, tombol Google, email, atau password.
+- Pada kunjungan pertama, halaman menampilkan form nama panggilan sebelum area chat dan AI greeting dimuat.
+- Saat nama dikirim, backend memeriksa cookie/session yang ada. Jika belum ada session, backend membuat satu Supabase Anonymous Auth user melalui `signInAnonymously()`.
+- Jika session sudah ada, UID yang sama dipakai kembali. Jangan membuat anonymous user baru pada page refresh atau setiap request.
+- Session dikelola oleh cookie SSR Supabase dan diperbarui melalui Next.js `proxy.ts`.
+- Nama disimpan ke `profiles.preferred_name`. Chat dan greeting API wajib menolak request sampai preferred name tersimpan.
+- RLS tetap aktif; anonymous users memakai database role `authenticated`, dan akses harus tetap terikat pada `auth.uid()`.
 
-**Penting:** walaupun Google OAuth dapat menyediakan nama akun, Chisa tidak boleh langsung menganggap nama akun Google sebagai nama panggilan. Jika `preferred_name` belum diisi, Chisa harus mengajak pengguna menentukan nama panggilan sendiri. Ini mempertahankan pengalaman yang diminta: Chisa yang bertanya dulu.
+**Batasan anonymous session:** jika pengguna menghapus cookie/browser data atau berpindah perangkat, Supabase tidak dapat memulihkan UID anonymous lama. User anonymous tersimpan di `auth.users`; jangan membuat sesi baru per refresh dan jangan menghapus pengguna lama tanpa kebijakan retensi yang mempertimbangkan percakapan terkait.
 
 ### 4.2 Sapaan otomatis setiap kunjungan
 
-Setiap kunjungan baru yang terautentikasi harus memicu satu sapaan dari Chisa.
+Setiap kunjungan baru pada browser dengan guest session yang valid dapat memicu satu sapaan dari Chisa.
 
-- Kunjungan pertama: Chisa menyapa, mengajak berkenalan, dan bertanya nama panggilan.
-- Jika nama panggilan belum diketahui: Chisa bertanya dengan natural, misalnya “Ngomong-ngomong, aku boleh tahu kamu biasa dipanggil apa?”
-- Jika nama panggilan sudah diketahui: Chisa menyebut nama itu sewajarnya dan menanyakan kabar.
+- Nama panggilan dikumpulkan melalui form sebelum area chat dan greeting diaktifkan.
+- Setelah nama tersimpan: Chisa menyapa dengan menggunakan nama itu sewajarnya dan menanyakan kabar.
 - Jika ada session sebelumnya: Chisa boleh menyinggung konteks terakhir yang relevan secara singkat, tanpa mengarang.
 - Sapaan harus bervariasi dan tidak memakai kalimat identik setiap kunjungan.
 - Jangan menyapa setiap React re-render. Satu sapaan per browser visit/session.
@@ -213,7 +214,7 @@ Jangan membuat fine-tuning, RAG, multi-agent, atau model fallback di MVP.
 | Styling | Tailwind CSS |
 | 3D | Three.js + React Three Fiber |
 | 3D helpers | @react-three/drei |
-| Auth | Supabase Auth — Google OAuth |
+| Auth | Supabase Auth — Anonymous Sign-Ins |
 | Database | Supabase PostgreSQL |
 | AI | Gemini API — `gemini-3.5-flash-lite` |
 | SDK AI | `@google/genai` |
@@ -296,11 +297,11 @@ Jangan menyimpan file `.env.local` ke Git.
 - Setup Next.js + TypeScript + Tailwind.
 - Setup repository GitHub.
 - Setup Supabase project.
-- Konfigurasi Google OAuth dan callback URL.
+- Aktifkan Supabase Anonymous Sign-Ins dan siapkan name onboarding.
 - Buat schema dan RLS.
 - Setup Vercel dan environment variables.
 
-**Selesai jika:** aplikasi bisa deploy, login Google berhasil, logout berhasil, session bertahan setelah refresh, dan tabel RLS siap.
+**Selesai jika:** aplikasi bisa deploy, pengguna dapat mengisi nama tanpa login, satu anonymous session bertahan setelah refresh, dan tabel RLS siap.
 
 ### P1 — Chat Interface
 
@@ -343,8 +344,8 @@ Jangan menyimpan file `.env.local` ke Git.
 
 ## 14. Test Cases wajib
 
-1. Pengguna baru login Google: Chisa menyapa dan bertanya nama panggilan.
-2. Pengguna menjawab nama: preferred_name tersimpan.
+1. Pengguna baru membuka website: form nama tampil tanpa login.
+2. Pengguna mengirim nama: satu anonymous session dibuat/digunakan kembali dan preferred_name tersimpan.
 3. Pengguna refresh halaman: tidak ada sapaan duplikat pada browser session yang sama.
 4. Pengguna menutup dan membuka kembali website: Chisa menyapa lagi secara natural.
 5. Pengguna lama membuka website: Chisa memakai preferred_name dan bertanya kabar.

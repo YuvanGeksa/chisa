@@ -52,20 +52,16 @@ Untuk production Next.js, instantiate SDK hanya pada server dan berikan `apiKey:
 - Pricing: https://aistudio.google.com/docs/pricing
 - API keys: https://aistudio.google.com/apikey
 
-## 2. Google Auth dengan Supabase
+## 2. Supabase Auth strategy — current implementation
 
-Gunakan Supabase Auth social login provider `google`, melalui `signInWithOAuth({ provider: 'google' })`. Untuk Next.js App Router dan cookie-based SSR gunakan `@supabase/ssr` bersama `@supabase/supabase-js`.
+**Google OAuth is not used by the current Chisa app.** The app uses Supabase Anonymous Sign-Ins so visitors only enter a preferred name; no Google, email, or password login UI is present. The server reuses an existing SSR cookie session and calls `signInAnonymously()` only when the name form is submitted and no session exists.
 
-Referensi resmi:
-- Supabase Google OAuth: https://supabase.com/docs/guides/auth/social-login/auth-google
-- Supabase Next.js quickstart: https://supabase.com/docs/guides/auth/quickstarts/nextjs
+Official references:
+- Supabase Anonymous Sign-Ins: https://supabase.com/docs/guides/auth/auth-anonymous
+- JavaScript `signInAnonymously()`: https://supabase.com/docs/reference/javascript/auth-signinanonymously
+- Supabase Next.js SSR cookie sessions: https://supabase.com/docs/guides/auth/server-side/creating-a-client?framework=nextjs&package-manager=npm
 
-Pengaturan dashboard yang dibutuhkan:
-1. Buat OAuth client Google di Google Cloud Console.
-2. Masukkan Google Client ID dan Client Secret pada Supabase Auth > Providers > Google.
-3. Salin callback URL yang ditampilkan Supabase ke Authorized redirect URIs di Google Cloud.
-4. Atur Site URL dan Redirect URLs di Supabase untuk domain Vercel dan local development.
-5. Simpan nilai URL dan publishable key Supabase di environment variables Vercel.
+Google OAuth references below are historical research only and are not part of the current runtime.
 
 ## 3. Next.js dan Vercel
 
