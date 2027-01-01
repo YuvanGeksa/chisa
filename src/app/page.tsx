@@ -8,6 +8,7 @@ import { ChatVisitProvider } from "@/components/chat-visit";
 import { SpeakButton } from "@/components/speak-button";
 import { Composer, RetryButton } from "@/components/composer";
 import { createClient } from "@/lib/supabase/server";
+import { logSupabaseError } from "@/lib/supabase/diagnostics";
 import { deleteConversation, renameConversation } from "./actions";
 
 const errors: Record<string, string> = {
@@ -27,11 +28,18 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ c
   const voice = Boolean(process.env.VOXCPM_SERVICE_URL && process.env.VOXCPM_INTERNAL_SECRET);
 
   const { data: list, error: listError } = await supabase.from("conversations").select("id,title").order("updated_at", { ascending: false }).limit(100);
-  if (listError) throw new Error(listError.message);
+  if (listError) {
+    logSupabaseError({ operation: "list_conversations", table: "conversations", error: listError });
+    throw new Error("CONVERSATIONS_LOAD_FAILED");
+  }
 
   let active: { id: string; title: string } | null = null;
   if (c) {
-    const { data } = await supabase.from("conversations").select("id,title").eq("id", c).maybeSingle();
+    const { data, error: activeError } = await supabase.from("conversations").select("id,title").eq("id", c).maybeSingle();
+    if (activeError) {
+      logSupabaseError({ operation: "get_conversation", table: "conversations", error: activeError });
+      throw new Error("CONVERSATION_LOAD_FAILED");
+    }
     if (!data) redirect("/?error=notfound");
     active = data;
   }
@@ -100,7 +108,10 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ c
 async function Messages({ id, voice }: { id: string; voice: boolean }) {
   const supabase = await createClient();
   const { data, error } = await supabase.from("messages").select("id,role,content,created_at").eq("conversation_id", id).order("created_at", { ascending: false }).limit(200);
-  if (error) throw new Error(error.message);
+  if (error) {
+    logSupabaseError({ operation: "list_messages", table: "messages", error });
+    throw new Error("MESSAGES_LOAD_FAILED");
+  }
   const messages = [...data].filter((message) => message.content !== "__CHISA_PENDING_REPLY__").reverse();
 
   return (

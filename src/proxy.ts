@@ -3,6 +3,12 @@ import { NextResponse, type NextRequest } from "next/server";
 import { supabaseEnv } from "@/lib/supabase/env";
 
 export async function proxy(request: NextRequest) {
+  // OAuth callback must receive the PKCE verifier cookie untouched. The route handler
+  // performs the one-time code exchange and writes the resulting session cookies.
+  if (request.nextUrl.pathname === "/auth/callback") {
+    return NextResponse.next({ request });
+  }
+
   let response = NextResponse.next({ request });
   const { url, key } = supabaseEnv();
   const supabase = createServerClient(url, key, {

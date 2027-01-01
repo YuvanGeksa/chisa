@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { siteUrl } from "@/lib/site-url";
 
 export default function LoginButton() {
   const [busy, setBusy] = useState(false);
@@ -13,7 +14,7 @@ export default function LoginButton() {
     try {
       const { error } = await createClient().auth.signInWithOAuth({
         provider: "google",
-        options: { redirectTo: `${window.location.origin}/auth/callback` },
+        options: { redirectTo: new URL("/auth/callback", siteUrl()).toString() },
       });
 
       if (error) throw error;
